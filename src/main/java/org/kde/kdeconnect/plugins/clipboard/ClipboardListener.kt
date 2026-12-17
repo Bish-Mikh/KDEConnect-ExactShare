@@ -10,6 +10,7 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -79,7 +80,14 @@ class ClipboardListener {
     fun onClipboardChanged() {
         try {
             val clip = cm.primaryClip!!
+            val label = clip.description?.label?.toString()
+            if (label == CLIPBOARD_IMAGE_LABEL) {
+                return
+            }
             val item = clip.getItemAt(0)
+            if (item.uri != null && item.text == null) {
+                return
+            }
             val content = item.coerceToText(context).toString()
             val contentType = detectContentType(clip)
 
@@ -99,9 +107,12 @@ class ClipboardListener {
     }
 
     fun setText(text: String?) {
-        if (this::cm.isInitialized) {
+        Handler(Looper.getMainLooper()).post {
+            if (!this::cm.isInitialized) {
+                cm = context.getSystemService<ClipboardManager>()!!
+            }
             if (text == currentContent) {
-                return
+                return@post
             }
             updateTimestamp = System.currentTimeMillis()
             currentContent = text
@@ -110,7 +121,21 @@ class ClipboardListener {
         }
     }
 
+    fun setImage(uri: Uri) {
+        Handler(Looper.getMainLooper()).post {
+            if (!this::cm.isInitialized) {
+                cm = context.getSystemService<ClipboardManager>()!!
+            }
+            updateTimestamp = System.currentTimeMillis()
+            currentContent = null
+            currentContentType = ClipboardContentType.Text
+            cm.setPrimaryClip(ClipData.newUri(context.contentResolver, CLIPBOARD_IMAGE_LABEL, uri))
+        }
+    }
+
     companion object {
+        const val CLIPBOARD_IMAGE_LABEL = "kdeconnect_clipboard_image"
+
         private var _instance: ClipboardListener? = null
 
         fun instance(context: Context): ClipboardListener {

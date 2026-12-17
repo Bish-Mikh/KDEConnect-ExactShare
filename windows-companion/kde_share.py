@@ -1,4 +1,4 @@
-import json
+﻿import json
 import os
 import pathlib
 import re
@@ -20,7 +20,7 @@ CREATE_NO_WINDOW = 0x08000000
 
 SHARE_ONLY_PLUGINS = """[Plugins]
 kdeconnect_batteryEnabled=false
-kdeconnect_clipboardEnabled=false
+kdeconnect_clipboardEnabled=true
 kdeconnect_connectivity_reportEnabled=false
 kdeconnect_contactsEnabled=false
 kdeconnect_findmyphoneEnabled=false
@@ -110,7 +110,7 @@ def enforce_share_only_plugins():
         if m:
             dev_id = m.group(1).strip()
             dev_cfg = KDE_CFG_DIR / dev_id / "config"
-            if not dev_cfg.exists() or "kdeconnect_clipboardEnabled=false" not in dev_cfg.read_text(encoding="utf-8", errors="ignore"):
+            if not dev_cfg.exists() or "kdeconnect_clipboardEnabled=true" not in dev_cfg.read_text(encoding="utf-8", errors="ignore"):
                 dev_cfg.parent.mkdir(parents=True, exist_ok=True)
                 dev_cfg.write_text(SHARE_ONLY_PLUGINS, encoding="utf-8")
 

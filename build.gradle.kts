@@ -42,8 +42,8 @@ android {
         applicationId = "org.kde.kdeconnect_tp"
         minSdk = 23 // https://apilevels.com/
         targetSdk = 37
-        versionCode = 13706
-        versionName = "1.37.6-exactext"
+        versionCode = 13707
+        versionName = "1.37.6-exactext.2"
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
     buildFeatures {

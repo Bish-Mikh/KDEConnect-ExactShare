@@ -33,7 +33,13 @@ import org.kde.kdeconnect.plugins.Plugin
 import org.kde.kdeconnect.plugins.PluginFactory.LoadablePlugin
 import org.kde.kdeconnect.ui.MainActivity
 import org.kde.kdeconnect.ui.PluginSettingsFragment
+import androidx.core.content.FileProvider
+import org.kde.kdeconnect.plugins.clipboard.ClipboardListener
+import org.kde.kdeconnect_tp.BuildConfig
 import org.kde.kdeconnect_tp.R
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileOutputStream
 
 /**
  * A Plugin for sharing and receiving files and uris.
@@ -161,6 +167,11 @@ class SharePlugin : Plugin() {
                 return true
             }
             if (np.has("filename")) {
+                val incomingName = np.getString("filename")
+                if (incomingName.startsWith(CLIPBOARD_IMAGE_PREFIX)) {
+                    receiveClipboardImage(np, incomingName)
+                    return true
+                }
                 receiveFile(np)
             } else if (np.has("text")) {
                 receiveText(np)
@@ -190,6 +201,68 @@ class SharePlugin : Plugin() {
         cm.setPrimaryClip(ClipData.newPlainText(null, text))
         handler.post {
             Toast.makeText(context, R.string.shareplugin_text_saved, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun receiveClipboardImage(np: NetworkPacket, filename: String) {
+        ThreadHelper.runOnNewThread {
+            try {
+                if (!np.hasPayload()) {
+                    Log.w(TAG, "Clipboard image packet has no payload: $filename")
+                    return@runOnNewThread
+                }
+                val dir = File(context.cacheDir, "clipboard_sync")
+                if (!dir.exists()) dir.mkdirs()
+                val oldFiles = dir.listFiles()
+                if (oldFiles != null && oldFiles.size >= 15) {
+                    oldFiles.sortBy { it.lastModified() }
+                    for (i in 0..(oldFiles.size - 15)) {
+                        oldFiles[i].delete()
+                    }
+                }
+                val lower = filename.lowercase()
+                val ext = when {
+                    lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> ".jpg"
+                    lower.endsWith(".webp") -> ".webp"
+                    else -> ".png"
+                }
+                val outFile = File(dir, "clip_${System.currentTimeMillis()}$ext")
+                var totalBytes = 0L
+                val maxBytes = 25L * 1024L * 1024L
+                try {
+                    val input = np.payload?.inputStream ?: return@runOnNewThread
+                    BufferedOutputStream(FileOutputStream(outFile), 65536).use { out ->
+                        val buf = ByteArray(16384)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n == -1) break
+                            totalBytes += n
+                            if (totalBytes > maxBytes) {
+                                outFile.delete()
+                                Log.w(TAG, "Clipboard image exceeded 25MB limit, skipped")
+                                return@runOnNewThread
+                            }
+                            out.write(buf, 0, n)
+                        }
+                        out.flush()
+                    }
+                } finally {
+                    np.payload?.close()
+                }
+                if (totalBytes <= 0L) {
+                    outFile.delete()
+                    return@runOnNewThread
+                }
+                val contentUri = FileProvider.getUriForFile(
+                    context,
+                    "${BuildConfig.APPLICATION_ID}.fileprovider",
+                    outFile
+                )
+                ClipboardListener.instance(context).setImage(contentUri)
+                Log.i(TAG, "Synced image to Android clipboard ($totalBytes bytes): ${outFile.name}")
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to receive clipboard image", e)
+            }
         }
     }
 
@@ -331,5 +404,6 @@ class SharePlugin : Plugin() {
         internal const val KEY_TOTAL_PAYLOAD_SIZE: String = "totalPayloadSize"
 
         internal const val KEY_UNREACHABLE_URL_LIST: String = "key_unreachable_url_list"
+        internal const val CLIPBOARD_IMAGE_PREFIX: String = "__kdeclip_img_"
     }
 }
