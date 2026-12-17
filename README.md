@@ -1,3 +1,15 @@
+# KDEConnect-ExactShare
+
+Fork of **KDE Connect Android** bundled with a **lightweight Share-Only Windows Companion** (`windows-companion/`):
+
+- **Exact `.exe` / `.dll` / `.lnk` preservation**: Fixes Android SAF / `MimeTypeMap` rewriting `.exe` and `.dll` to `.com`, and transfers Windows `.lnk` shortcuts raw with zero zipping.
+- **Portable Share-Only Windows Bundle (~55 MB RAM)**: Runs only `dbus-daemon.exe` + `kdeconnectd.exe` with a fast native Win32 `Send to -> KDE Connect` picker (`KDEConnectSend.cpp`).
+- **Native Win32 `SnoreToast.exe` (`SnoreToast.cpp`)**: 0 MB idle RAM drop-in replacement that shows a dark-mode **Accept / Reject** popup on Windows 10/11 without Action Center / COM CLSID bugs.
+
+👉 **Download ready-to-use APK & Portable Windows ZIP from [Releases](https://github.com/Bish-Mikh/KDEConnect-ExactShare/releases).**
+
+---
+
 # KDE Connect - Android app
 
 KDE Connect is a multi-platform app that allows your devices to communicate (eg: your phone and your computer).
