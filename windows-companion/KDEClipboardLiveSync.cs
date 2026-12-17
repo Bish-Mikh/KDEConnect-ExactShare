@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -14,6 +14,14 @@ using System.Windows.Forms;
 
 namespace KDEClipboardLiveSync
 {
+    sealed class SyncConfig
+    {
+        public bool Enabled = true;
+        public bool SyncText = true;
+        public bool SyncImages = true;
+        public bool PauseDuringApolloSession = true;
+    }
+
     static class Program
     {
         private const string MutexName = @"Local\KDEClipboardLiveSync_BishMikh";
@@ -30,7 +38,7 @@ namespace KDEClipboardLiveSync
                 }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new ClipboardWatcherForm());
+                Application.Run(new ClipboardWatcherForm(args ?? new string[0]));
             }
         }
     }
@@ -46,11 +54,16 @@ namespace KDEClipboardLiveSync
         private readonly string _xdgDataDir;
         private readonly string _tmpDir;
         private readonly string _logPath;
+        private readonly string _iniPath;
+        private readonly string[] _cliArgs;
 
         private readonly System.Windows.Forms.Timer _debounceTimer;
         private readonly object _logLock = new object();
         private string _lastHash = null;
         private int _isSyncing = 0;
+
+        private DateTime _lastIniWriteUtc = DateTime.MinValue;
+        private SyncConfig _config = new SyncConfig();
 
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -60,14 +73,16 @@ namespace KDEClipboardLiveSync
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
 
-        public ClipboardWatcherForm()
+        public ClipboardWatcherForm(string[] cliArgs)
         {
+            _cliArgs = cliArgs;
             _baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
             _cliPath = Path.Combine(_baseDir, "kdeconnect-cli.exe");
             _dbusAddrPath = Path.Combine(_baseDir, "dbus.addr");
             _xdgDataDir = Path.Combine(_baseDir, "bin", "data");
             _tmpDir = Path.Combine(_baseDir, "_tmp_send");
             _logPath = Path.Combine(_baseDir, "live_sync.log");
+            _iniPath = Path.Combine(_baseDir, "live_sync.ini");
 
             try { Directory.CreateDirectory(_tmpDir); } catch { }
 
@@ -88,10 +103,13 @@ namespace KDEClipboardLiveSync
             Load += (s, e) =>
             {
                 Visible = false;
-                // Record initial clipboard hash so we don't blast stale clipboard on startup
+                ReloadConfigIfNeeded(true);
                 CaptureInitialHash();
                 AddClipboardFormatListener(Handle);
-                Log("Started KDEClipboardLiveSync (event-driven, Apollo-aware)");
+                Log("Started KDEClipboardLiveSync (Enabled=" + _config.Enabled +
+                    ", SyncText=" + _config.SyncText +
+                    ", SyncImages=" + _config.SyncImages +
+                    ", PauseDuringApolloSession=" + _config.PauseDuringApolloSession + ")");
             };
 
             FormClosing += (s, e) =>
@@ -119,6 +137,58 @@ namespace KDEClipboardLiveSync
                 _debounceTimer.Start();
             }
             base.WndProc(ref m);
+        }
+
+        private void ReloadConfigIfNeeded(bool force)
+        {
+            try
+            {
+                bool exists = File.Exists(_iniPath);
+                DateTime mtime = exists ? File.GetLastWriteTimeUtc(_iniPath) : DateTime.MinValue;
+                if (!force && mtime == _lastIniWriteUtc)
+                    return;
+
+                _lastIniWriteUtc = mtime;
+                var cfg = new SyncConfig();
+
+                if (exists)
+                {
+                    using (var fs = new FileStream(_iniPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    using (var sr = new StreamReader(fs, Encoding.UTF8))
+                    {
+                        string line;
+                        while ((line = sr.ReadLine()) != null)
+                        {
+                            string s = line.Trim();
+                            if (s.Length == 0 || s.StartsWith("#") || s.StartsWith(";") || s.StartsWith("["))
+                                continue;
+                            int eq = s.IndexOf('=');
+                            if (eq <= 0) continue;
+                            string key = s.Substring(0, eq).Trim().ToLowerInvariant();
+                            string val = s.Substring(eq + 1).Trim().ToLowerInvariant();
+                            bool b = (val == "1" || val == "true" || val == "yes" || val == "on");
+
+                            if (key == "enabled") cfg.Enabled = b;
+                            else if (key == "synctext") cfg.SyncText = b;
+                            else if (key == "syncimages") cfg.SyncImages = b;
+                            else if (key == "pauseduringapollosession") cfg.PauseDuringApolloSession = b;
+                        }
+                    }
+                }
+
+                // CLI flags override ini values
+                foreach (string a in _cliArgs)
+                {
+                    string arg = a.Trim().ToLowerInvariant();
+                    if (arg == "--no-apollo-pause") cfg.PauseDuringApolloSession = false;
+                    else if (arg == "--apollo-pause") cfg.PauseDuringApolloSession = true;
+                    else if (arg == "--text-only") { cfg.SyncText = true; cfg.SyncImages = false; }
+                    else if (arg == "--images-only") { cfg.SyncText = false; cfg.SyncImages = true; }
+                }
+
+                _config = cfg;
+            }
+            catch { }
         }
 
         private void CaptureInitialHash()
@@ -182,7 +252,13 @@ namespace KDEClipboardLiveSync
 
         private void ProcessClipboardOnSta()
         {
-            if (IsApolloSessionActive())
+            ReloadConfigIfNeeded(false);
+            var cfg = _config;
+
+            if (!cfg.Enabled)
+                return;
+
+            if (cfg.PauseDuringApolloSession && IsApolloSessionActive())
             {
                 Log("Skipped: Apollo/Super-Artemis session is active");
                 return;
@@ -200,7 +276,7 @@ namespace KDEClipboardLiveSync
 
             try
             {
-                if (Clipboard.ContainsText(TextDataFormat.UnicodeText))
+                if (cfg.SyncText && Clipboard.ContainsText(TextDataFormat.UnicodeText))
                 {
                     string t = Clipboard.GetText(TextDataFormat.UnicodeText);
                     if (!string.IsNullOrEmpty(t))
@@ -209,7 +285,7 @@ namespace KDEClipboardLiveSync
                         textToSend = t;
                     }
                 }
-                else if (Clipboard.ContainsImage())
+                else if (cfg.SyncImages && Clipboard.ContainsImage())
                 {
                     using (Image img = Clipboard.GetImage())
                     {
@@ -240,18 +316,13 @@ namespace KDEClipboardLiveSync
                 return;
 
             _lastHash = hash;
-
-            if (Interlocked.Exchange(ref _isSyncing, 1) == 1)
-            {
-                // Run queued dispatch on thread pool anyway so latest copy is never dropped
-            }
+            Interlocked.Exchange(ref _isSyncing, 1);
 
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 try
                 {
-                    // Re-check Apollo right before network send
-                    if (IsApolloSessionActive())
+                    if (cfg.PauseDuringApolloSession && IsApolloSessionActive())
                     {
                         Log("Skipped before send: Apollo session active");
                         return;
@@ -275,7 +346,8 @@ namespace KDEClipboardLiveSync
                     {
                         Parallel.ForEach(devices, devId =>
                         {
-                            string stdout, stderr; int rc = RunCli(dbusAddr, "-d " + devId + " --send-clipboard", 8000, out stdout, out stderr);
+                            string stdout, stderr;
+                            int rc = RunCli(dbusAddr, "-d " + devId + " --send-clipboard", 8000, out stdout, out stderr);
                             Log("Text -> " + devId + " (" + textToSend.Length + " chars) rc=" + rc);
                         });
                     }
@@ -287,11 +359,11 @@ namespace KDEClipboardLiveSync
 
                         Parallel.ForEach(devices, devId =>
                         {
-                            string stdout, stderr; int rc = RunCli(dbusAddr, "-d " + devId + " --share \"" + tmpPath + "\"", 15000, out stdout, out stderr);
+                            string stdout, stderr;
+                            int rc = RunCli(dbusAddr, "-d " + devId + " --share \"" + tmpPath + "\"", 15000, out stdout, out stderr);
                             Log("Image -> " + devId + " (" + imagePngToSend.Length + " bytes) rc=" + rc);
                         });
 
-                        // Clean up temp file after transfer settles
                         ThreadPool.QueueUserWorkItem(__ =>
                         {
                             Thread.Sleep(20000);
@@ -315,7 +387,9 @@ namespace KDEClipboardLiveSync
             try
             {
                 if (!File.Exists(_dbusAddrPath)) return null;
-                using (var fs = new FileStream(_dbusAddrPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var sr = new StreamReader(fs, Encoding.UTF8)) return sr.ReadToEnd().Trim();
+                using (var fs = new FileStream(_dbusAddrPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var sr = new StreamReader(fs, Encoding.UTF8))
+                    return sr.ReadToEnd().Trim();
             }
             catch { return null; }
         }
@@ -323,7 +397,8 @@ namespace KDEClipboardLiveSync
         private List<string> GetAvailableDevices(string dbusAddr)
         {
             var result = new List<string>();
-            string stdout, stderr; int rc = RunCli(dbusAddr, "--list-available --id-only", 5000, out stdout, out stderr);
+            string stdout, stderr;
+            int rc = RunCli(dbusAddr, "--list-available --id-only", 5000, out stdout, out stderr);
             if (rc != 0 || string.IsNullOrWhiteSpace(stdout)) return result;
 
             foreach (string raw in stdout.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))

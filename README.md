@@ -2,9 +2,9 @@
 
 Fork of **KDE Connect Android** bundled with a **lightweight Windows Companion** (`windows-companion/`):
 
-- **Live Text + Image Clipboard Sync (Windows → Android Clipboard)**: Event-driven `KDEClipboardLiveSync.exe` (0% idle CPU) syncs copied **text** and **images** live to all paired & online devices. Images go **directly into the Android system clipboard** (`FileProvider` + `ClipData.newUri`) with zero Downloads/Gallery clutter and zero Share notifications — and auto-pauses whenever an **Apollo / Super-Artemis** streaming session is active.
+- **Optional Live Text + Image Clipboard Sync (Windows → Android Clipboard)**: Event-driven `KDEClipboardLiveSync.exe` (0% idle CPU) syncs copied **text** and **images** live to all paired & online devices. Images go **directly into the Android system clipboard** (`FileProvider` + `ClipData.newUri`) with zero Downloads/Gallery clutter and zero Share notifications. Configurable via `setup_sendto.bat` / `live_sync.ini` — use **Share-Only**, **Always-On Live Clipboard**, or optional **Auto-Pause during Apollo / Super-Artemis sessions**.
 - **Exact `.exe` / `.dll` / `.lnk` preservation**: Fixes Android SAF / `MimeTypeMap` rewriting `.exe` and `.dll` to `.com`, and transfers Windows `.lnk` shortcuts raw with zero zipping.
-- **Portable Lightweight Windows Bundle (~55 MB RAM)**: Runs `dbus-daemon.exe` + `kdeconnectd.exe` + `KDEClipboardLiveSync.exe` with a fast native Win32 `Send to -> KDE Connect` picker (`KDEConnectSend.cpp`).
+- **Portable Lightweight Windows Bundle (~55 MB RAM)**: Runs `dbus-daemon.exe` + `kdeconnectd.exe` (+ optional `KDEClipboardLiveSync.exe`) with a fast native Win32 `Send to -> KDE Connect` picker (`KDEConnectSend.cpp`).
 - **Native Win32 `SnoreToast.exe` (`SnoreToast.cpp`)**: 0 MB idle RAM drop-in replacement that shows a dark-mode **Accept / Reject** popup on Windows 10/11 without Action Center / COM CLSID bugs.
 
 👉 **Download ready-to-use APK & Portable Windows ZIP from [Releases](https://github.com/Bish-Mikh/KDEConnect-ExactShare/releases).**

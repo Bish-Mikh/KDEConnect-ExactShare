@@ -4,12 +4,20 @@ Lightweight native Windows companion tools for standalone `kdeconnectd.exe` + `k
 
 ## Included Tools
 1. **`KDEConnectSend.cpp` (`KDEConnectSend-x64.exe`)**: Fast native Win32 SendTo picker UI. Copies raw `.lnk` bytes to a temporary `<name>.lnk.kdekeep` file (no zipping) so Qt doesn't fail or dereference Windows shortcuts; the patched Android APK strips `.kdekeep` on arrival.
-2. **`KDEClipboardLiveSync.cs` (`KDEClipboardLiveSync-x64.exe`)**: Event-driven (`AddClipboardFormatListener`, 0% idle CPU) live **Text + Image** clipboard sync from Windows to all currently paired & online Android devices.
+2. **`KDEClipboardLiveSync.cs` (`KDEClipboardLiveSync-x64.exe`)** *(Optional)*: Event-driven (`AddClipboardFormatListener`, 0% idle CPU) live **Text + Image** clipboard sync from Windows to all currently paired & online Android devices.
    - **Text** syncs via `kdeconnect-cli --send-clipboard` (with `autoShare=false` in daemon config so `kdeconnectd` never syncs behind the watcher's back).
    - **Images** sync via reserved `__kdeclip_img_<ts>.png` transfer, which the patched Android APK intercepts into app cache and places directly into the **Android system clipboard** (`FileProvider` + `ClipData.newUri`) with zero Gallery/Downloads files and zero Share notifications.
-   - **Apollo / Super-Artemis aware**: Automatically pauses whenever an Apollo streaming session is active (UDP `47998-48000` or established TCP `48015`) and resumes immediately when the session ends.
+   - **Configurable via `live_sync.ini`** (hot-reloaded automatically without restart) or CLI flags (`--no-apollo-pause`, `--apollo-pause`, `--text-only`, `--images-only`):
+     ```ini
+     [LiveSync]
+     Enabled=true
+     SyncText=true
+     SyncImages=true
+     PauseDuringApolloSession=false
+     ```
+     Set `PauseDuringApolloSession=true` if you use **Apollo / Super-Artemis** streaming and want KDE Connect clipboard sync to auto-pause during active sessions (UDP `47998-48000` / TCP `48015`).
 3. **`SnoreToast.cpp` (`SnoreToast-x64.exe`)**: Native dark-mode Win32 drop-in replacement for KDE's `SnoreToast.exe` (0 MB RAM at idle) for reliable Windows 10/11 **Accept / Reject** pairing popups.
-4. **`kde_share.py`**: Minimal launcher that starts `dbus-daemon.exe` + `kdeconnectd.exe` with share + clipboard plugins enabled.
+4. **`kde_share.py`**: Minimal launcher that starts `dbus-daemon.exe` + `kdeconnectd.exe`.
 
 ## Build
 ```bat
